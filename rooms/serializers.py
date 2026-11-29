@@ -1,6 +1,14 @@
-from rest_framework import serializers
+from rest_framework import serializers, status
+from rest_framework.exceptions import APIException, NotFound
 
 from .models import Room
+from .services import update_room, RoomUpdateConflictError
+
+
+class RoomUpdateConflict(APIException):
+    status_code = status.HTTP_409_CONFLICT
+    default_detail = "Room specifications cannot be changed."
+    default_code = "room_update_conflict"
 
 
 class RoomSerializer(serializers.ModelSerializer):
@@ -9,34 +17,16 @@ class RoomSerializer(serializers.ModelSerializer):
         model = Room
         fields = ("id", "label", "beds", "view")
         read_only_fields = ("id",)
-    
-    from django.utils import timezone
-from rest_framework import serializers
 
-from .models import Room
+    def update(self, instance, validated_data):
+        try:
+            return update_room(
+                room_id=instance.pk,
+                validated_data=validated_data,
+            )
 
+        except RoomUpdateConflictError as exc:
+            raise RoomUpdateConflict(str(exc)) from exc
 
-class RoomSerializer(serializers.ModelSerializer):
-
-    class Meta:
-        model = Room
-        fields = ("id", "label", "beds", "view")
-        read_only_fields = ("id",)
-
-    def validate(self, attrs):
-        if self.instance is None:
-            return attrs
-
-        room = self.instance
-
-        beds_changed = attrs.get("beds", room.beds) != room.beds
-        view_changed = attrs.get("view", room.view) != room.view
-
-        if beds_changed or view_changed:
-            if room.has_active_bookings():
-                raise serializers.ValidationError(
-                    "Cannot change room capacity or view "
-                    "while it has current or future bookings."
-                )
-
-        return attrs
+        except Room.DoesNotExist as exc:
+            raise NotFound("Room no longer exists.") from exc
