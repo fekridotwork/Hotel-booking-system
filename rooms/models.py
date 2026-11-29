@@ -1,5 +1,6 @@
 from django.db import models
 from django.core.validators import MinValueValidator, MaxValueValidator
+from django.utils import timezone
 
 
 class Room(models.Model):
@@ -34,6 +35,11 @@ class Room(models.Model):
                 name="room_valid_view",
             ),
         ]
+
+    def has_active_bookings(self):
+        return self.bookings.filter(
+            check_out__gt=timezone.now()
+        ).exists()
 
     def __str__(self):
         return self.label
