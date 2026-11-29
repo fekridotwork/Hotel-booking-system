@@ -1,5 +1,3 @@
-from datetime import timezone
-
 from rest_framework import serializers
 
 from .models import Room
@@ -35,11 +33,7 @@ class RoomSerializer(serializers.ModelSerializer):
         view_changed = attrs.get("view", room.view) != room.view
 
         if beds_changed or view_changed:
-            has_active_bookings = room.bookings.filter(
-                check_out__gt=timezone.now()
-            ).exists()
-
-            if has_active_bookings:
+            if room.has_active_bookings():
                 raise serializers.ValidationError(
                     "Cannot change room capacity or view "
                     "while it has current or future bookings."
