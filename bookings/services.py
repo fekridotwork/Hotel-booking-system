@@ -3,6 +3,10 @@ from django.db import transaction
 from rooms.models import Room
 from .models import Booking
 
+class NoAvailableRoomError(Exception):
+    """Raised when no matching room is available."""
+    pass
+
 
 def has_overlapping_booking(room, check_in, check_out):
     return Booking.objects.filter(
@@ -30,4 +34,6 @@ def create_booking(user, beds, view, check_in, check_out):
                 check_out=check_out,
             )
 
-    return None
+    raise NoAvailableRoomError(
+        "No matching room is available for the requested dates."
+    )
