@@ -39,6 +39,7 @@ ALLOWED_HOSTS = [
 # Application definition
 
 INSTALLED_APPS = [
+    # Django built-in apps
     'django.contrib.admin',
     'django.contrib.auth',
     'django.contrib.contenttypes',
@@ -48,6 +49,10 @@ INSTALLED_APPS = [
 
     # Third-party apps
     'rest_framework',
+
+    # Local apps
+    'rooms.apps.RoomsConfig',
+    'bookings.apps.BookingsConfig',
 ]
 
 MIDDLEWARE = [
