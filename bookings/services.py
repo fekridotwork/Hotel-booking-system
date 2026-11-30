@@ -9,12 +9,10 @@ class NoAvailableRoomError(Exception):
 
 
 def has_overlapping_booking(room, check_in, check_out):
-    return Booking.objects.filter(
-        room=room,
+    return room.bookings.filter(
         check_in__lt=check_out,
         check_out__gt=check_in,
     ).exists()
-
 
 @transaction.atomic
 def create_booking(user, beds, view, check_in, check_out):
