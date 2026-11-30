@@ -514,21 +514,33 @@ OK
 
 ## Limitations and Future Improvements
 
-The implementation focuses on the requirements of the technical assignment.
+The core functional requirements of the technical assignment have been implemented. All 79 automated tests passed in the local PostgreSQL environment.
 
-Potential improvements include:
+The following improvements were intentionally deferred to prioritize the core requirements, correctness, and automated testing within the available time.
 
-- Authentication and role-based permissions
-- PostgreSQL exclusion constraints for database-level overlap prevention
-- Improved locking granularity for higher concurrency
-- Consistent error response formats and HTTP conflict responses
+| Limitation | Proposed Approach |
+|---|---|
+| Database-level overlap prevention | Implement a PostgreSQL exclusion constraint using `TSTZRANGE` and the `btree_gist` extension to prevent overlapping bookings even when the service layer is bypassed. |
+| Locking granularity | Evaluate alternative room allocation strategies to reduce unnecessary row locking while preserving booking consistency. |
+| Authentication and authorization | Introduce authentication and role-based permissions, restricting room management to authorized administrators and associating bookings with authenticated users. |
+| Concurrent room label conflicts | Handle database integrity errors caused by concurrent requests attempting to create or update rooms with identical labels. |
+| Error response consistency | Introduce a standardized error response format and use HTTP 409 Conflict where appropriate. |
+| Docker support | Provide a Dockerfile and Docker Compose configuration for reproducible application and database environments. |
+| API documentation | Integrate OpenAPI documentation using drf-spectacular to provide interactive API documentation. |
+
+### Known Limitations
+
+- Overlap prevention relies on the booking service. Direct ORM or SQL writes can bypass this protection.
+- The booking service assumes that its input has already been validated by the serializer.
+- Concurrent booking requests may lock multiple matching rooms, which could reduce throughput under high load.
+- The API is intended for local development and demonstration rather than production deployment.
+
+### Potential Extensions
+
 - Booking cancellation and modification
 - Booking history and availability endpoints
-- Docker-based development environment
-
-Overlap prevention currently depends on operations passing through the booking service. Direct ORM or SQL writes can bypass this rule.
-
-Authentication and authorization are outside the current implementation scope. The API is intended for local development and demonstration, not production deployment.
+- Pagination and filtering
+- CI pipeline for automated testing
 
 ## Author
 
