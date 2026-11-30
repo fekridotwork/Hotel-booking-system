@@ -15,6 +15,9 @@ from .services import (
     NoAvailableRoomError,
 )
 
+from rest_framework import status
+from rest_framework.test import APITestCase
+
 
 class BookingModelTests(TestCase):
 
@@ -356,3 +359,274 @@ class BookingServiceTests(TestCase):
 
         self.assertEqual(booking.room, self.room)
         self.assertEqual(Booking.objects.count(), 2)
+
+class BookingAPITests(APITestCase):
+
+    @classmethod
+    def setUpTestData(cls):
+        cls.room = Room.objects.create(
+            label="101",
+            beds=2,
+            view=Room.View.SEA,
+        )
+
+        cls.user = get_user_model().objects.create_user(
+            username="testuser",
+        )
+
+        cls.check_in = timezone.now() + timedelta(days=5)
+        cls.check_out = cls.check_in + timedelta(days=2)
+
+    def setUp(self):
+        self.url = "/api/bookings/"
+
+        self.data = {
+            "user": self.user.pk,
+            "beds": 2,
+            "view": "sea",
+            "check_in": self.check_in.isoformat(),
+            "check_out": self.check_out.isoformat(),
+        }
+
+    def request_booking(self, **kwargs):
+        data = self.data.copy()
+        data.update(kwargs)
+
+        return self.client.post(
+            self.url,
+            data,
+            format="json",
+        )
+
+    def create_existing_booking(self):
+        return Booking.objects.create(
+            user=self.user,
+            room=self.room,
+            check_in=self.check_in,
+            check_out=self.check_out,
+        )
+
+    def test_create_valid_booking(self):
+        response = self.request_booking()
+
+        self.assertEqual(
+            response.status_code,
+            status.HTTP_201_CREATED,
+        )
+
+        self.assertEqual(response.data["room"], self.room.pk)
+        self.assertEqual(response.data["user"], self.user.pk)
+        self.assertEqual(Booking.objects.count(), 1)
+
+        booking = Booking.objects.get(
+            pk=response.data["id"]
+        )
+
+        self.assertEqual(booking.room, self.room)
+        self.assertEqual(booking.user, self.user)
+        self.assertEqual(booking.check_in, self.check_in)
+        self.assertEqual(booking.check_out, self.check_out)
+
+    def test_booking_with_nonexistent_user(self):
+        response = self.request_booking(
+            user=self.user.pk + 1000,
+        )
+
+        self.assertEqual(
+            response.status_code,
+            status.HTTP_400_BAD_REQUEST,
+        )
+        self.assertIn("user", response.data)
+        self.assertEqual(Booking.objects.count(), 0)
+
+    def test_booking_with_invalid_beds(self):
+        for beds in [0, 6]:
+            with self.subTest(beds=beds):
+                response = self.request_booking(beds=beds)
+
+                self.assertEqual(
+                    response.status_code,
+                    status.HTTP_400_BAD_REQUEST,
+                )
+                self.assertIn("beds", response.data)
+
+        self.assertEqual(Booking.objects.count(), 0)
+
+    def test_booking_with_invalid_view(self):
+        response = self.request_booking(view="city")
+
+        self.assertEqual(
+            response.status_code,
+            status.HTTP_400_BAD_REQUEST,
+        )
+        self.assertIn("view", response.data)
+        self.assertEqual(Booking.objects.count(), 0)
+
+    def test_booking_with_missing_fields(self):
+        response = self.client.post(
+            self.url,
+            {},
+            format="json",
+        )
+
+        self.assertEqual(
+            response.status_code,
+            status.HTTP_400_BAD_REQUEST,
+        )
+
+        for field in [
+            "user",
+            "beds",
+            "view",
+            "check_in",
+            "check_out",
+        ]:
+            self.assertIn(field, response.data)
+
+        self.assertEqual(Booking.objects.count(), 0)
+
+    def test_booking_with_past_checkin(self):
+        response = self.request_booking(
+            check_in=(
+                timezone.now() - timedelta(days=1)
+            ).isoformat(),
+        )
+
+        self.assertEqual(
+            response.status_code,
+            status.HTTP_400_BAD_REQUEST,
+        )
+        self.assertIn("check_in", response.data)
+        self.assertEqual(Booking.objects.count(), 0)
+
+    def test_checkout_before_checkin(self):
+        response = self.request_booking(
+            check_out=(
+                self.check_in - timedelta(days=1)
+            ).isoformat(),
+        )
+
+        self.assertEqual(
+            response.status_code,
+            status.HTTP_400_BAD_REQUEST,
+        )
+        self.assertIn("check_out", response.data)
+        self.assertEqual(Booking.objects.count(), 0)
+
+    def test_equal_checkin_and_checkout(self):
+        response = self.request_booking(
+            check_out=self.check_in.isoformat(),
+        )
+
+        self.assertEqual(
+            response.status_code,
+            status.HTTP_400_BAD_REQUEST,
+        )
+        self.assertIn("check_out", response.data)
+        self.assertEqual(Booking.objects.count(), 0)
+
+    def test_booking_with_invalid_datetime_format(self):
+        response = self.request_booking(
+            check_in="invalid-date",
+        )
+
+        self.assertEqual(
+            response.status_code,
+            status.HTTP_400_BAD_REQUEST,
+        )
+        self.assertIn("check_in", response.data)
+        self.assertEqual(Booking.objects.count(), 0)
+
+    def test_booking_without_matching_room(self):
+        response = self.request_booking(
+            beds=5,
+            view="mountain",
+        )
+
+        self.assertEqual(
+            response.status_code,
+            status.HTTP_400_BAD_REQUEST,
+        )
+        self.assertIn("detail", response.data)
+        self.assertEqual(Booking.objects.count(), 0)
+
+    def test_overlapping_booking(self):
+        self.create_existing_booking()
+
+        response = self.request_booking()
+
+        self.assertEqual(
+            response.status_code,
+            status.HTTP_400_BAD_REQUEST,
+        )
+        self.assertIn("detail", response.data)
+        self.assertEqual(Booking.objects.count(), 1)
+
+    def test_allocate_another_available_room(self):
+        self.create_existing_booking()
+
+        another_room = Room.objects.create(
+            label="102",
+            beds=2,
+            view=Room.View.SEA,
+        )
+
+        response = self.request_booking()
+
+        self.assertEqual(
+            response.status_code,
+            status.HTTP_201_CREATED,
+        )
+        self.assertEqual(
+            response.data["room"],
+            another_room.pk,
+        )
+        self.assertEqual(Booking.objects.count(), 2)
+
+    def test_adjacent_booking(self):
+        self.create_existing_booking()
+
+        response = self.request_booking(
+            check_in=self.check_out.isoformat(),
+            check_out=(
+                self.check_out + timedelta(days=2)
+            ).isoformat(),
+        )
+
+        self.assertEqual(
+            response.status_code,
+            status.HTTP_201_CREATED,
+        )
+        self.assertEqual(response.data["room"], self.room.pk)
+        self.assertEqual(Booking.objects.count(), 2)
+
+    def test_room_is_read_only(self):
+        another_room = Room.objects.create(
+            label="102",
+            beds=5,
+            view=Room.View.MOUNTAIN,
+        )
+
+        response = self.request_booking(
+            room=another_room.pk,
+        )
+
+        self.assertEqual(
+            response.status_code,
+            status.HTTP_201_CREATED,
+        )
+        self.assertEqual(response.data["room"], self.room.pk)
+
+        booking = Booking.objects.get(
+            pk=response.data["id"]
+        )
+
+        self.assertEqual(booking.room, self.room)
+
+    def test_get_method_not_allowed(self):
+        response = self.client.get(self.url)
+
+        self.assertEqual(
+            response.status_code,
+            status.HTTP_405_METHOD_NOT_ALLOWED,
+        )
