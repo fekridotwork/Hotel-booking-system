@@ -18,6 +18,13 @@ from .services import (
 from rest_framework import status
 from rest_framework.test import APITestCase
 
+from concurrent.futures import ThreadPoolExecutor
+from threading import Barrier
+from unittest import skipUnless
+
+from django.db import connection, connections
+from django.test import TransactionTestCase
+
 
 class BookingModelTests(TestCase):
 
@@ -630,3 +637,135 @@ class BookingAPITests(APITestCase):
             response.status_code,
             status.HTTP_405_METHOD_NOT_ALLOWED,
         )
+
+@skipUnless(
+    connection.vendor == "postgresql",
+    "Concurrency tests require PostgreSQL.",
+)
+class BookingConcurrencyTests(TransactionTestCase):
+
+    def setUp(self):
+        self.room = Room.objects.create(
+            label="101",
+            beds=2,
+            view=Room.View.SEA,
+        )
+
+        self.check_in = timezone.now() + timedelta(days=5)
+        self.check_out = self.check_in + timedelta(days=2)
+
+    def run_concurrent_bookings(self, request_count):
+        user_ids = [
+            get_user_model().objects.create_user(
+                username=f"user-{i}",
+            ).pk
+            for i in range(request_count)
+        ]
+
+        barrier = Barrier(request_count)
+
+        def worker(user_id):
+            try:
+                user = get_user_model().objects.get(
+                    pk=user_id,
+                )
+
+                barrier.wait(timeout=10)
+
+                booking = create_booking(
+                    user=user,
+                    beds=2,
+                    view=Room.View.SEA,
+                    check_in=self.check_in,
+                    check_out=self.check_out,
+                )
+
+                return ("success", booking.room_id)
+
+            except NoAvailableRoomError:
+                return ("failed", None)
+
+            finally:
+                connections.close_all()
+
+        with ThreadPoolExecutor(
+            max_workers=request_count,
+        ) as executor:
+            results = list(
+                executor.map(worker, user_ids)
+            )
+
+        return results
+
+    def test_two_requests_for_one_room(self):
+        results = self.run_concurrent_bookings(
+            request_count=2,
+        )
+
+        successful = [
+            result for result in results
+            if result[0] == "success"
+        ]
+
+        failed = [
+            result for result in results
+            if result[0] == "failed"
+        ]
+
+        self.assertEqual(len(successful), 1)
+        self.assertEqual(len(failed), 1)
+        self.assertEqual(Booking.objects.count(), 1)
+
+    def test_two_requests_for_two_rooms(self):
+        Room.objects.create(
+            label="102",
+            beds=2,
+            view=Room.View.SEA,
+        )
+
+        results = self.run_concurrent_bookings(
+            request_count=2,
+        )
+
+        successful = [
+            result for result in results
+            if result[0] == "success"
+        ]
+
+        assigned_rooms = {
+            result[1] for result in successful
+        }
+
+        self.assertEqual(len(successful), 2)
+        self.assertEqual(len(assigned_rooms), 2)
+        self.assertEqual(Booking.objects.count(), 2)
+
+    def test_three_requests_for_two_rooms(self):
+        Room.objects.create(
+            label="102",
+            beds=2,
+            view=Room.View.SEA,
+        )
+
+        results = self.run_concurrent_bookings(
+            request_count=3,
+        )
+
+        successful = [
+            result for result in results
+            if result[0] == "success"
+        ]
+
+        failed = [
+            result for result in results
+            if result[0] == "failed"
+        ]
+
+        assigned_rooms = {
+            result[1] for result in successful
+        }
+
+        self.assertEqual(len(successful), 2)
+        self.assertEqual(len(failed), 1)
+        self.assertEqual(len(assigned_rooms), 2)
+        self.assertEqual(Booking.objects.count(), 2)
