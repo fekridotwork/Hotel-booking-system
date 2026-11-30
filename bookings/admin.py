@@ -5,23 +5,9 @@ from .models import Booking
 
 @admin.register(Booking)
 class BookingAdmin(admin.ModelAdmin):
-    list_display = (
-        "id",
-        "user",
-        "room",
-        "check_in",
-        "check_out",
-    )
-
+    list_display = ("id", "user", "room", "check_in", "check_out")
     list_filter = ("check_in", "check_out")
-
-    search_fields = (
-        "user__username",
-        "room__label",
-    )
-
-    list_select_related = ("user", "room")
-
+    search_fields = ("room__label", "user__username")
     ordering = ("-check_in",)
 
     def has_add_permission(self, request):
