@@ -1,16 +1,9 @@
 from django.utils import timezone
-from rest_framework import serializers, status
-from rest_framework.exceptions import APIException
+from rest_framework import serializers
 
 from rooms.models import Room
 from .models import Booking
 from .services import create_booking, NoAvailableRoomError
-
-
-class NoAvailableRoom(APIException):
-    status_code = status.HTTP_409_CONFLICT
-    default_detail = "No matching room is available."
-    default_code = "no_available_room"
 
 
 class BookingSerializer(serializers.ModelSerializer):
@@ -28,13 +21,8 @@ class BookingSerializer(serializers.ModelSerializer):
     class Meta:
         model = Booking
         fields = (
-            "id",
-            "user",
-            "beds",
-            "view",
-            "check_in",
-            "check_out",
-            "room",
+            "id", "user", "beds", "view",
+            "check_in", "check_out", "room",
         )
         read_only_fields = ("id", "room")
 
@@ -57,5 +45,8 @@ class BookingSerializer(serializers.ModelSerializer):
     def create(self, validated_data):
         try:
             return create_booking(**validated_data)
-        except NoAvailableRoomError as exc:
-            raise NoAvailableRoom(str(exc)) from exc
+
+        except NoAvailableRoomError:
+            raise serializers.ValidationError({
+                "detail": "No matching room is available."
+            })
