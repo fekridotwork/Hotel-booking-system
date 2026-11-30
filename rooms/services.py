@@ -17,28 +17,25 @@ class RoomDeleteConflictError(Exception):
 def update_room(room_id, validated_data):
     room = Room.objects.select_for_update().get(pk=room_id)
 
-    beds_changed = (
-        validated_data.get("beds", room.beds) != room.beds
-    )
+    new_beds = validated_data.get("beds", room.beds)
+    new_view = validated_data.get("view", room.view)
 
-    view_changed = (
-        validated_data.get("view", room.view) != room.view
-    )
+    beds_changed = new_beds != room.beds
+    view_changed = new_view != room.view
 
-    if beds_changed or view_changed:
-        if room.has_active_bookings():
-            raise RoomUpdateConflictError(
-                "Cannot change room capacity or view "
-                "while it has current or future bookings."
-            )
+    if (beds_changed or view_changed) and room.has_active_bookings():
+        raise RoomUpdateConflictError(
+            "Cannot change room capacity or view while "
+            "it has current or future bookings."
+        )
 
-    for field, value in validated_data.items():
-        setattr(room, field, value)
+    room.label = validated_data.get("label", room.label)
+    room.beds = new_beds
+    room.view = new_view
 
     room.save()
 
     return room
-
 
 @transaction.atomic
 def delete_room(room_id):
