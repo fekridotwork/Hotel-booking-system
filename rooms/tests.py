@@ -14,6 +14,8 @@ from .services import (
     RoomUpdateConflictError,
     RoomDeleteConflictError,
 )
+from rest_framework import status
+from rest_framework.test import APITestCase
 
 
 class RoomModelTests(TestCase):
@@ -302,3 +304,301 @@ class RoomServiceTests(TestCase):
     def test_delete_nonexistent_room(self):
         with self.assertRaises(Room.DoesNotExist):
             delete_room(room_id=self.room.pk + 1000)
+
+class RoomAPITests(APITestCase):
+
+    @classmethod
+    def setUpTestData(cls):
+        cls.room = Room.objects.create(
+            label="101",
+            beds=2,
+            view=Room.View.SEA,
+        )
+
+        cls.user = get_user_model().objects.create_user(
+            username="testuser",
+        )
+
+    def setUp(self):
+        self.list_url = "/api/rooms/"
+        self.detail_url = f"/api/rooms/{self.room.pk}/"
+
+    def create_booking(self, past=False):
+        now = timezone.now()
+
+        if past:
+            check_in = now - timedelta(days=3)
+            check_out = now - timedelta(days=1)
+        else:
+            check_in = now + timedelta(days=1)
+            check_out = now + timedelta(days=3)
+
+        return Booking.objects.create(
+            room=self.room,
+            user=self.user,
+            check_in=check_in,
+            check_out=check_out,
+        )
+
+    def test_list_rooms(self):
+        response = self.client.get(self.list_url)
+
+        self.assertEqual(
+            response.status_code,
+            status.HTTP_200_OK,
+        )
+        self.assertEqual(len(response.data), 1)
+        self.assertEqual(response.data[0]["label"], "101")
+
+    def test_retrieve_room(self):
+        response = self.client.get(self.detail_url)
+
+        self.assertEqual(
+            response.status_code,
+            status.HTTP_200_OK,
+        )
+        self.assertEqual(response.data["id"], self.room.pk)
+        self.assertEqual(response.data["label"], "101")
+
+    def test_retrieve_nonexistent_room(self):
+        response = self.client.get(
+            f"/api/rooms/{self.room.pk + 1000}/"
+        )
+
+        self.assertEqual(
+            response.status_code,
+            status.HTTP_404_NOT_FOUND,
+        )
+
+    def test_create_room(self):
+        data = {
+            "label": "102",
+            "beds": 3,
+            "view": "mountain",
+        }
+
+        response = self.client.post(
+            self.list_url,
+            data,
+            format="json",
+        )
+
+        self.assertEqual(
+            response.status_code,
+            status.HTTP_201_CREATED,
+        )
+        self.assertTrue(
+            Room.objects.filter(
+                label="102",
+                beds=3,
+                view="mountain",
+            ).exists()
+        )
+
+    def test_create_duplicate_room(self):
+        data = {
+            "label": "101",
+            "beds": 3,
+            "view": "sea",
+        }
+
+        response = self.client.post(
+            self.list_url,
+            data,
+            format="json",
+        )
+
+        self.assertEqual(
+            response.status_code,
+            status.HTTP_400_BAD_REQUEST,
+        )
+        self.assertIn("label", response.data)
+
+    def test_create_room_with_invalid_beds(self):
+        for beds in [0, 6]:
+            with self.subTest(beds=beds):
+                response = self.client.post(
+                    self.list_url,
+                    {
+                        "label": "102",
+                        "beds": beds,
+                        "view": "sea",
+                    },
+                    format="json",
+                )
+
+                self.assertEqual(
+                    response.status_code,
+                    status.HTTP_400_BAD_REQUEST,
+                )
+                self.assertIn("beds", response.data)
+
+    def test_create_room_with_invalid_view(self):
+        response = self.client.post(
+            self.list_url,
+            {
+                "label": "102",
+                "beds": 2,
+                "view": "city",
+            },
+            format="json",
+        )
+
+        self.assertEqual(
+            response.status_code,
+            status.HTTP_400_BAD_REQUEST,
+        )
+        self.assertIn("view", response.data)
+
+    def test_create_room_with_missing_fields(self):
+        response = self.client.post(
+            self.list_url,
+            {},
+            format="json",
+        )
+
+        self.assertEqual(
+            response.status_code,
+            status.HTTP_400_BAD_REQUEST,
+        )
+
+        for field in ["label", "beds", "view"]:
+            self.assertIn(field, response.data)
+
+    def test_update_room(self):
+        response = self.client.put(
+            self.detail_url,
+            {
+                "label": "102",
+                "beds": 3,
+                "view": "mountain",
+            },
+            format="json",
+        )
+
+        self.assertEqual(
+            response.status_code,
+            status.HTTP_200_OK,
+        )
+
+        self.room.refresh_from_db()
+
+        self.assertEqual(self.room.label, "102")
+        self.assertEqual(self.room.beds, 3)
+        self.assertEqual(self.room.view, "mountain")
+
+    def test_partial_update_room(self):
+        response = self.client.patch(
+            self.detail_url,
+            {"label": "102"},
+            format="json",
+        )
+
+        self.assertEqual(
+            response.status_code,
+            status.HTTP_200_OK,
+        )
+
+        self.room.refresh_from_db()
+
+        self.assertEqual(self.room.label, "102")
+        self.assertEqual(self.room.beds, 2)
+        self.assertEqual(self.room.view, "sea")
+
+    def test_update_label_with_active_booking(self):
+        self.create_booking()
+
+        response = self.client.patch(
+            self.detail_url,
+            {"label": "102"},
+            format="json",
+        )
+
+        self.assertEqual(
+            response.status_code,
+            status.HTTP_200_OK,
+        )
+
+        self.room.refresh_from_db()
+        self.assertEqual(self.room.label, "102")
+
+    def test_update_beds_with_active_booking(self):
+        self.create_booking()
+
+        response = self.client.patch(
+            self.detail_url,
+            {"beds": 3},
+            format="json",
+        )
+
+        self.assertEqual(
+            response.status_code,
+            status.HTTP_400_BAD_REQUEST,
+        )
+
+        self.room.refresh_from_db()
+        self.assertEqual(self.room.beds, 2)
+
+    def test_update_view_with_active_booking(self):
+        self.create_booking()
+
+        response = self.client.patch(
+            self.detail_url,
+            {"view": "mountain"},
+            format="json",
+        )
+
+        self.assertEqual(
+            response.status_code,
+            status.HTTP_400_BAD_REQUEST,
+        )
+
+        self.room.refresh_from_db()
+        self.assertEqual(self.room.view, "sea")
+
+    def test_delete_room(self):
+        response = self.client.delete(self.detail_url)
+
+        self.assertEqual(
+            response.status_code,
+            status.HTTP_204_NO_CONTENT,
+        )
+        self.assertFalse(
+            Room.objects.filter(pk=self.room.pk).exists()
+        )
+
+    def test_delete_room_with_active_booking(self):
+        self.create_booking()
+
+        response = self.client.delete(self.detail_url)
+
+        self.assertEqual(
+            response.status_code,
+            status.HTTP_400_BAD_REQUEST,
+        )
+        self.assertTrue(
+            Room.objects.filter(pk=self.room.pk).exists()
+        )
+
+    def test_delete_room_with_past_booking(self):
+        self.create_booking(past=True)
+
+        response = self.client.delete(self.detail_url)
+
+        self.assertEqual(
+            response.status_code,
+            status.HTTP_400_BAD_REQUEST,
+        )
+        self.assertTrue(
+            Room.objects.filter(pk=self.room.pk).exists()
+        )
+
+    def test_delete_nonexistent_room(self):
+        response = self.client.delete(
+            f"/api/rooms/{self.room.pk + 1000}/"
+        )
+
+        self.assertEqual(
+            response.status_code,
+            status.HTTP_404_NOT_FOUND,
+        )
