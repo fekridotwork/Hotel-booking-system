@@ -1,20 +1,20 @@
 from django.utils import timezone
 from rest_framework import serializers
 
-from rooms.models import Room
+from rooms.models import RoomView, MIN_ROOM_BEDS, MAX_ROOM_BEDS
 from .models import Booking
 from .services import create_booking, NoAvailableRoomError
 
 
 class BookingSerializer(serializers.ModelSerializer):
     beds = serializers.IntegerField(
-        min_value=1,
-        max_value=5,
+        min_value=MIN_ROOM_BEDS,
+        max_value=MAX_ROOM_BEDS,
         write_only=True,
     )
 
     view = serializers.ChoiceField(
-        choices=Room.View.choices,
+        choices=RoomView.choices,
         write_only=True,
     )
 

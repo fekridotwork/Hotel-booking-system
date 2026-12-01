@@ -6,7 +6,7 @@ from django.test import TestCase
 from django.utils import timezone
 
 from bookings.models import Booking
-from .models import Room
+from .models import Room, RoomView
 
 from .services import (
     update_room,
@@ -25,7 +25,7 @@ class RoomModelTests(TestCase):
         cls.room = Room.objects.create(
             label="101",
             beds=2,
-            view=Room.View.SEA,
+            view=RoomView.SEA,
         )
 
         cls.user = get_user_model().objects.create_user(
@@ -38,7 +38,7 @@ class RoomModelTests(TestCase):
         self.assertIsNotNone(self.room.pk)
         self.assertEqual(self.room.label, "101")
         self.assertEqual(self.room.beds, 2)
-        self.assertEqual(self.room.view, Room.View.SEA)
+        self.assertEqual(self.room.view, RoomView.SEA)
 
     def test_duplicate_room_label(self):
         with self.assertRaises(IntegrityError):
@@ -46,7 +46,7 @@ class RoomModelTests(TestCase):
                 Room.objects.create(
                     label="101",
                     beds=3,
-                    view=Room.View.MOUNTAIN,
+                    view=RoomView.MOUNTAIN,
                 )
 
     def test_invalid_room_beds(self):
@@ -57,7 +57,7 @@ class RoomModelTests(TestCase):
                         Room.objects.create(
                             label="102",
                             beds=beds,
-                            view=Room.View.SEA,
+                            view=RoomView.SEA,
                         )
 
     def test_valid_room_bed_boundaries(self):
@@ -66,7 +66,7 @@ class RoomModelTests(TestCase):
                 room = Room.objects.create(
                     label=f"Room-{beds}",
                     beds=beds,
-                    view=Room.View.SEA,
+                    view=RoomView.SEA,
                 )
 
                 self.assertEqual(room.beds, beds)
@@ -140,7 +140,7 @@ class RoomServiceTests(TestCase):
         cls.room = Room.objects.create(
             label="101",
             beds=2,
-            view=Room.View.SEA,
+            view=RoomView.SEA,
         )
 
         cls.user = get_user_model().objects.create_user(
@@ -173,7 +173,7 @@ class RoomServiceTests(TestCase):
             validated_data={
                 "label": "102",
                 "beds": 3,
-                "view": Room.View.MOUNTAIN,
+                "view": RoomView.MOUNTAIN,
             },
         )
 
@@ -181,7 +181,7 @@ class RoomServiceTests(TestCase):
 
         self.assertEqual(self.room.label, "102")
         self.assertEqual(self.room.beds, 3)
-        self.assertEqual(self.room.view, Room.View.MOUNTAIN)
+        self.assertEqual(self.room.view, RoomView.MOUNTAIN)
 
     def test_partial_room_update(self):
         update_room(
@@ -193,7 +193,7 @@ class RoomServiceTests(TestCase):
 
         self.assertEqual(self.room.label, "102")
         self.assertEqual(self.room.beds, 2)
-        self.assertEqual(self.room.view, Room.View.SEA)
+        self.assertEqual(self.room.view, RoomView.SEA)
 
     def test_update_label_with_active_booking(self):
         self.create_future_booking()
@@ -226,12 +226,12 @@ class RoomServiceTests(TestCase):
         with self.assertRaises(RoomUpdateConflictError):
             update_room(
                 room_id=self.room.pk,
-                validated_data={"view": Room.View.MOUNTAIN},
+                validated_data={"view": RoomView.MOUNTAIN},
             )
 
         self.room.refresh_from_db()
 
-        self.assertEqual(self.room.view, Room.View.SEA)
+        self.assertEqual(self.room.view, RoomView.SEA)
 
     def test_update_room_with_past_booking(self):
         self.create_past_booking()
@@ -240,14 +240,14 @@ class RoomServiceTests(TestCase):
             room_id=self.room.pk,
             validated_data={
                 "beds": 3,
-                "view": Room.View.MOUNTAIN,
+                "view": RoomView.MOUNTAIN,
             },
         )
 
         self.room.refresh_from_db()
 
         self.assertEqual(self.room.beds, 3)
-        self.assertEqual(self.room.view, Room.View.MOUNTAIN)
+        self.assertEqual(self.room.view, RoomView.MOUNTAIN)
 
     def test_update_unchanged_fields_with_active_booking(self):
         self.create_future_booking()
@@ -256,14 +256,14 @@ class RoomServiceTests(TestCase):
             room_id=self.room.pk,
             validated_data={
                 "beds": 2,
-                "view": Room.View.SEA,
+                "view": RoomView.SEA,
             },
         )
 
         self.room.refresh_from_db()
 
         self.assertEqual(self.room.beds, 2)
-        self.assertEqual(self.room.view, Room.View.SEA)
+        self.assertEqual(self.room.view, RoomView.SEA)
 
     def test_delete_room_without_bookings(self):
         room_id = self.room.pk
@@ -312,7 +312,7 @@ class RoomAPITests(APITestCase):
         cls.room = Room.objects.create(
             label="101",
             beds=2,
-            view=Room.View.SEA,
+            view=RoomView.SEA,
         )
 
         cls.user = get_user_model().objects.create_user(

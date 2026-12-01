@@ -6,7 +6,7 @@ from django.db.models import ProtectedError
 from django.test import TestCase
 from django.utils import timezone
 
-from rooms.models import Room
+from rooms.models import Room, RoomView
 from .models import Booking
 
 from .services import (
@@ -33,7 +33,7 @@ class BookingModelTests(TestCase):
         cls.room = Room.objects.create(
             label="101",
             beds=2,
-            view=Room.View.SEA,
+            view=RoomView.SEA,
         )
 
         cls.user = get_user_model().objects.create_user(
@@ -135,7 +135,7 @@ class BookingServiceTests(TestCase):
         cls.room = Room.objects.create(
             label="101",
             beds=2,
-            view=Room.View.SEA,
+            view=RoomView.SEA,
         )
 
         cls.user = get_user_model().objects.create_user(
@@ -157,7 +157,7 @@ class BookingServiceTests(TestCase):
         data = {
             "user": self.user,
             "beds": 2,
-            "view": Room.View.SEA,
+            "view": RoomView.SEA,
             "check_in": self.check_in,
             "check_out": self.check_out,
         }
@@ -260,7 +260,7 @@ class BookingServiceTests(TestCase):
         another_room = Room.objects.create(
             label="102",
             beds=2,
-            view=Room.View.SEA,
+            view=RoomView.SEA,
         )
 
         Booking.objects.create(
@@ -301,7 +301,7 @@ class BookingServiceTests(TestCase):
     def test_no_room_with_matching_view(self):
         with self.assertRaises(NoAvailableRoomError):
             self.request_booking(
-                view=Room.View.MOUNTAIN,
+                view=RoomView.MOUNTAIN,
             )
 
         self.assertEqual(Booking.objects.count(), 0)
@@ -326,7 +326,7 @@ class BookingServiceTests(TestCase):
         another_room = Room.objects.create(
             label="102",
             beds=2,
-            view=Room.View.SEA,
+            view=RoomView.SEA,
         )
 
         booking = self.request_booking()
@@ -338,7 +338,7 @@ class BookingServiceTests(TestCase):
         Room.objects.create(
             label="102",
             beds=2,
-            view=Room.View.SEA,
+            view=RoomView.SEA,
         )
 
         booking = self.request_booking()
@@ -374,7 +374,7 @@ class BookingAPITests(APITestCase):
         cls.room = Room.objects.create(
             label="101",
             beds=2,
-            view=Room.View.SEA,
+            view=RoomView.SEA,
         )
 
         cls.user = get_user_model().objects.create_user(
@@ -575,7 +575,7 @@ class BookingAPITests(APITestCase):
         another_room = Room.objects.create(
             label="102",
             beds=2,
-            view=Room.View.SEA,
+            view=RoomView.SEA,
         )
 
         response = self.request_booking()
@@ -611,7 +611,7 @@ class BookingAPITests(APITestCase):
         another_room = Room.objects.create(
             label="102",
             beds=5,
-            view=Room.View.MOUNTAIN,
+            view=RoomView.MOUNTAIN,
         )
 
         response = self.request_booking(
@@ -648,7 +648,7 @@ class BookingConcurrencyTests(TransactionTestCase):
         self.room = Room.objects.create(
             label="101",
             beds=2,
-            view=Room.View.SEA,
+            view=RoomView.SEA,
         )
 
         self.check_in = timezone.now() + timedelta(days=5)
@@ -675,7 +675,7 @@ class BookingConcurrencyTests(TransactionTestCase):
                 booking = create_booking(
                     user=user,
                     beds=2,
-                    view=Room.View.SEA,
+                    view=RoomView.SEA,
                     check_in=self.check_in,
                     check_out=self.check_out,
                 )
@@ -720,7 +720,7 @@ class BookingConcurrencyTests(TransactionTestCase):
         Room.objects.create(
             label="102",
             beds=2,
-            view=Room.View.SEA,
+            view=RoomView.SEA,
         )
 
         results = self.run_concurrent_bookings(
@@ -744,7 +744,7 @@ class BookingConcurrencyTests(TransactionTestCase):
         Room.objects.create(
             label="102",
             beds=2,
-            view=Room.View.SEA,
+            view=RoomView.SEA,
         )
 
         results = self.run_concurrent_bookings(
